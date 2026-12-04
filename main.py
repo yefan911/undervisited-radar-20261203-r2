@@ -7,9 +7,10 @@ within the 30 days after the snapshot.
 
 Approach: gradient-boosted trees (120 depth-3 trees) trained on the 12
 public practice snapshots the kit ships. Each eligible game is scored from
-28 features of its 14-day visit history — recent level, log-linear growth
+29 features of its 14-day visit history — recent level, log-linear growth
 slopes and acceleration, level ratios, favorites share, session length,
-age, spike-ness and a new-launch flag. A platform-drift check answers an
+age, spike-ness, a new-launch flag, and a flat-trajectory flag (flat games
+almost never break out, so the trees can split on that archetype exactly). A platform-drift check answers an
 empty list on quiet weeks where nothing breaks out.
 
 I/O contract (competition rules): for each test the entry reads the snapshot
@@ -41,6 +42,7 @@ FEATURE_NAMES = [
     "last_over_last3", "spike", "max_age", "last_over_max",
     "recent_share", "cv",
     "is_new", "log_last3_x_new", "log_last1_x_slope", "log_last3_x_slope",
+    "is_flat",
 ]
 
 DEFAULT_POLICY = {"empty_drift": 1.09, "p_threshold": 0.15, "min_picks": 2, "max_picks": 10}
@@ -59,7 +61,7 @@ def _log_slope(d, a, b):
 
 
 def features(g):
-    """28 features for one game. Windows shrink gracefully for shorter
+    """29 features for one game. Windows shrink gracefully for shorter
     series (the tiny 7-day example); for 14-day snapshots this is the
     exact feature set the model was trained on."""
     d = list(g["daily_visits"])
@@ -82,6 +84,9 @@ def features(g):
     s_last4 = _log_slope(d, max(0, n - 4), n - 1)
     s_early = _log_slope(d, 0, min(6, n - 1))
     is_new = 1.0 if nz <= 3 else 0.0
+    # Archetype flags (same definitions as the analysis archetype()).
+    is_spike = 1.0 if (mxd > 5.0 * (last3 + 1.0) and argmx < n - 3) else 0.0
+    is_flat = 1.0 if (nz > 3 and is_spike == 0.0 and -0.03 <= s_all <= 0.03) else 0.0
     ll1 = math.log1p(last1)
     ll3 = math.log1p(last3)
     return [
@@ -102,6 +107,7 @@ def features(g):
         ll3 * is_new,
         ll1 * max(0.0, s_late),
         ll3 * max(0.0, s_late),
+        is_flat,
     ]
 
 
